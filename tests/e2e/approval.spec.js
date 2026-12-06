@@ -10,7 +10,13 @@
 import { API } from './support/env.js';
 import { test, expect } from './support/test.js';
 import { loginViaUi, allInspeksiRow } from './support/ui.js';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { apiLogin, approveViaApi, createInspectionFixture } from './support/api.js';
+import { attachLegacySignature } from './support/db.js';
+
+const SIGNATURE_PNG = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'signature.png'));
 
 
 /** Tombol Pengesahan (stempel) di tab Inspeksi — hanya ada untuk peninjau yang berwenang atas tahap berjalan. */
@@ -46,39 +52,44 @@ async function fetchInspection(requestContext, inspectionId) {
     return res.json();
 }
 
-// Phase 17.4A: persetujuan wajib bertanda tangan. Phase 17.4B: "Setujui"
-// membuka modal tanda tangan yang tombol kirimnya nonaktif sampai ada tanda
-// tangan sah (alur unggah/kanvas lengkap diuji di signature.spec.js); server
-// tetap menolak persetujuan tanpa tanda tangan yang dikirim langsung.
-test('koordinator K3L plant yang bersangkutan: persetujuan tanpa tanda tangan tidak bisa dikirim (UI) & ditolak (server); bertanda tangan -> tahap maju ke Manajer', async ({ page }) => {
+// K-33: "cukup setujui" — tanpa tanda tangan. "Setujui" meminta konfirmasi
+// (dialog browser) lalu langsung mengirim { stageId } sebagai JSON; tidak ada
+// modal tanda tangan lagi.
+test('koordinator K3L plant yang bersangkutan: Setujui -> konfirmasi -> persetujuan terkirim tanpa tanda tangan, tahap maju ke Manajer', async ({ page }) => {
     const arif = await apiLogin('arif');
     const inspection = await createInspectionFixture(arif);
 
     await loginViaUi(page, 'dewi');
     await openApprovalModalFor(page, inspection.id);
+    await expect(page.locator('#signatureModal')).toHaveCount(0);
 
-    await page.locator('#approvalContent').getByRole('button', { name: /Setujui/ }).click();
-    await expect(page.locator('#signatureModal')).toHaveClass(/show/);
-    await expect(page.locator('#signatureModal').getByRole('button', { name: 'Setujui' })).toBeDisabled();
+    // Batal di dialog konfirmasi: tidak ada permintaan, tidak ada perubahan.
+    let approveRequests = 0;
+    page.on('request', (req) => { if (req.url().endsWith(`/inspections/${inspection.id}/approve`)) approveRequests += 1; });
+    const approveButton = page.locator('#approvalContent').getByRole('button', { name: /Setujui/ });
+    const [cancelDialog] = await Promise.all([page.waitForEvent('dialog'), approveButton.click()]);
+    expect(cancelDialog.type()).toBe('confirm');
+    expect(cancelDialog.message()).toContain(inspection.id);
+    await cancelDialog.dismiss();
+    await expect(page.locator('#approvalModal')).toHaveClass(/show/);
+    expect(approveRequests).toBe(0);
+    expect((await fetchInspection(arif.context, inspection.id)).approvalHistory).toHaveLength(0);
 
-    const { csrfToken } = await (await page.request.get(`${API}/auth/me`)).json();
-    const unsigned = await page.request.post(`${API}/inspections/${inspection.id}/approve`, {
-        headers: { 'X-CSRF-Token': csrfToken },
-        data: { stageId: 'koordinator_k3l' },
-    });
-    expect(unsigned.status()).toBe(400);
-    expect((await unsigned.json()).error).toBe('SIGNATURE_REQUIRED');
-    const untouched = await fetchInspection(arif.context, inspection.id);
-    expect(untouched.approvalHistory).toHaveLength(0);
-    expect(untouched.currentApprovalStage).toBe('koordinator_k3l');
+    // Konfirmasi: tepat satu permintaan JSON hanya berisi stageId.
+    const requestSent = page.waitForRequest((req) => req.url().endsWith(`/inspections/${inspection.id}/approve`));
+    const [acceptDialog] = await Promise.all([page.waitForEvent('dialog'), approveButton.click()]);
+    await acceptDialog.accept();
+    const request = await requestSent;
+    expect(request.postDataJSON()).toEqual({ stageId: 'koordinator_k3l' });
+    await expect(page.locator('#toastMessage')).toContainText('telah menyetujui inspeksi');
+    await expect(page.locator('#approvalModal')).not.toHaveClass(/show/);
 
-    await approveViaApi(await apiLogin('dewi'), inspection.id, 'koordinator_k3l');
     const body = await fetchInspection(arif.context, inspection.id);
     expect(body.status).toBe('in_review');
     expect(body.currentApprovalStage).toBe('manajer');
     expect(body.approvalHistory).toHaveLength(1);
     expect(body.approvalHistory[0]).toMatchObject({
-        stage: 'koordinator_k3l', attempt: 1, decision: 'approved', reviewerName: 'Dewi', signatureMethod: 'upload', hasSignature: true,
+        stage: 'koordinator_k3l', attempt: 1, decision: 'approved', reviewerName: 'Dewi', signatureMethod: null, hasSignature: false,
     });
 });
 
@@ -104,7 +115,6 @@ test('koordinator K3L bisa menolak dengan alasan — inspeksi perlu revisi, taha
         page.waitForRequest((req) => req.url().endsWith(`/inspections/${inspection.id}/reject`)),
         rejectModal.getByRole('button', { name: 'Tolak Inspeksi' }).click(),
     ]);
-    // Phase 17.4B: penolakan tetap JSON tanpa data tanda tangan.
     expect(rejectRequest.postDataJSON()).toEqual({ stageId: 'koordinator_k3l', reason: 'Foto area kurang jelas' });
     await expect(page.locator('#toastMessage')).toContainText('menolak inspeksi');
     await expect(rejectModal).not.toHaveClass(/show/);
@@ -197,12 +207,12 @@ test('Koordinator yang sudah menyetujui tetap melihat inspeksinya di tahap Manaj
     await expect(content.locator('[data-action="approveStage"], [data-action="rejectStage"]')).toHaveCount(0);
     await expect(content).toContainText('Menunggu persetujuan Manajer Bagian');
 
-    // Tahap miliknya tampil sebagai keputusan yang sudah diambil, dengan tanda tangannya (lewat API terotorisasi).
+    // Tahap miliknya tampil sebagai keputusan yang sudah diambil — tanpa gambar tanda tangan (K-33).
     const koordinator = content.locator('.approval-stage', { has: page.locator('.stage-title', { hasText: 'Koordinator K3L Bagian' }) });
     await expect(koordinator.locator('.stage-status')).toContainText('Disetujui');
     await expect(koordinator.locator('.stage-detail')).toContainText('Dewi');
-    const signature = koordinator.getByTestId('stage-signature').locator('img:not(.signature-watermark)');
-    await expect.poll(() => signature.evaluate((img) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+    await expect(koordinator.getByTestId('stage-signature')).toHaveCount(0);
+    await expect(koordinator).not.toContainText('Tanpa tanda tangan');
     await page.keyboard.press('Escape');
 
     const { csrfToken } = await (await page.request.get(`${API}/auth/me`)).json();
@@ -234,4 +244,28 @@ test('alur pengesahan tidak bisa dilompati lewat UI — hanya tahap yang sedang 
     const approveButtons = page.locator('#approvalContent').getByRole('button', { name: /Setujui/ });
     await expect(approveButtons, 'hanya SATU tombol setujui — tahap Manajer dan Ketua belum menawarkan aksi apa pun').toHaveCount(1);
     await expect(approveButtons.first()).toHaveAttribute('data-stage', 'koordinator_k3l');
+});
+
+// Persetujuan LAMA (sebelum K-33) menyimpan tanda tangan — tetap tampil di riwayat lewat API terotorisasi.
+test('persetujuan lama bertanda tangan tetap tampil (gambar + watermark) di riwayat; persetujuan baru di inspeksi yang sama tanpa gambar', async ({ page }) => {
+    const arif = await apiLogin('arif');
+    const dewi = await apiLogin('dewi');
+    const inspection = await createInspectionFixture(arif);
+    await approveViaApi(dewi, inspection.id, 'koordinator_k3l');
+    await approveViaApi(await apiLogin('andi'), inspection.id, 'manajer');
+    const [koordinatorApproval] = (await fetchInspection(arif.context, inspection.id)).approvalHistory;
+    await attachLegacySignature(koordinatorApproval.id, { bytes: SIGNATURE_PNG, watermark: { x: 0.25, y: 0.75 } });
+
+    await loginViaUi(page, 'arif');
+    const content = await openReadOnlyStatusFor(page, inspection.id);
+    const koordinator = content.locator('.approval-stage', { has: page.locator('.stage-title', { hasText: 'Koordinator K3L Bagian' }) });
+    const manajer = content.locator('.approval-stage', { has: page.locator('.stage-title', { hasText: 'Manajer Bagian' }) });
+    await expect(koordinator.getByTestId('stage-signature')).toHaveCount(1);
+    await expect(koordinator.getByTestId('stage-watermark')).toHaveCount(1);
+    const image = koordinator.getByTestId('stage-signature').locator('img:not(.signature-watermark)');
+    await expect.poll(() => image.evaluate((img) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+    await expect(manajer.locator('.stage-status')).toContainText('Disetujui');
+    await expect(manajer.getByTestId('stage-signature')).toHaveCount(0);
+    await arif.context.dispose();
+    await dewi.context.dispose();
 });

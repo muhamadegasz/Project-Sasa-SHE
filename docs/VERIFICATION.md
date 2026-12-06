@@ -189,7 +189,7 @@ Kredensial demo: `sasapolkesma` / `sasapolkesma`.
 | I-6 | ~~Setelah klik Sync, perhatikan label tombol~~ — **tidak berlaku lagi**, fitur Sync dihapus (KNOWN-ISSUES D-5) | — |
 | I-7 | Tombol PDF pada inspeksi yang **belum** 4/4 | Tombol disabled; jika dipaksa, toast "belum disetujui semua tahap" |
 | I-8 | Tombol PDF pada inspeksi yang sudah 4/4 | Toast "Sedang membuat PDF", file `Laporan_Inspeksi_INS-nnn_YYYY-MM-DD.pdf` terunduh |
-| I-9 | Buka PDF | Header, info inspeksi, tabel temuan, tabel perbaikan, 4 blok tanda tangan, stempel "DISETUJUI" tampil |
+| I-9 | Buka PDF | Header, info inspeksi, tabel temuan, tabel perbaikan, 4 blok pengesahan (nama + tanggal; tanpa tanda tangan, K-33), stempel "DISETUJUI" tampil |
 
 ---
 

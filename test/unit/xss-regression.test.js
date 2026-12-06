@@ -234,7 +234,7 @@ test('renderApprovalStages: tanda tangan lewat endpoint API terotorisasi; id jah
         assert.match(source, /^http:\/\/project-sasa-she\.test:3001\/api\/inspections\/[^"<>]+\/approvals\/[^"<>/]+\/signature$/);
     }
     assert.ok(sources[0].includes('%22%3E%3Cscript%3E'), 'id inspeksi di-encode di path');
-    assert.ok(html.includes('Tanpa tanda tangan (data lama)'));
+    assert.ok(!html.includes('Tanpa tanda tangan'), 'persetujuan tanpa tanda tangan tidak diberi keterangan');
 });
 
 test('renderApprovalStages: watermark (Phase 17.4D) hanya dari angka posisi — nilai jahat/di luar 0..1 tidak menjadi markup', () => {

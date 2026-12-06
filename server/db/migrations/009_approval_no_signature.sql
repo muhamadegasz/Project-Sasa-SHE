@@ -1,0 +1,28 @@
+-- 009_approval_no_signature.sql — persetujuan tidak lagi memerlukan tanda tangan.
+-- Lihat docs/DECISIONS.md K-33 (perubahan kebutuhan: "cukup setujui").
+--
+-- Migrasi 004 mewajibkan tanda tangan lewat CHECK chk_approvals_signature_on_approve:
+-- setiap baris 'approved' harus punya metode + berkas + MIME PNG/JPEG (kecuali
+-- legacy_unsigned = 1). Persetujuan baru kini tanpa tanda tangan, jadi CHECK itu
+-- dihapus — kalau tidak, INSERT persetujuan ditolak MySQL.
+--
+-- Yang TIDAK diubah (sengaja, non-destruktif):
+--   - kolom signature_* / watermark_* / legacy_unsigned dan seluruh isinya:
+--     tanda tangan dari persetujuan lama tetap tersimpan dan tetap tampil di
+--     riwayat/PDF inspeksi lama;
+--   - CHECK lain dari 003/004 (kanvas = PNG, MIME hanya pada persetujuan,
+--     UNIQUE signature_file_path, posisi watermark) — semuanya hanya
+--     membatasi data tanda tangan YANG ADA dan tetap benar untuk baris tanpa
+--     tanda tangan (semua kolomnya NULL / watermark_enabled = 0).
+--
+-- IF EXISTS: aman dijalankan ulang.
+--
+-- Rollback manual (hanya bila SEMUA baris 'approved' punya tanda tangan atau
+-- legacy_unsigned = 1; persetujuan tanpa tanda tangan yang dibuat sesudah
+-- migrasi ini harus lebih dulu diberi legacy_unsigned = 1):
+--   ALTER TABLE approvals ADD CONSTRAINT chk_approvals_signature_on_approve CHECK (
+--     decision <> 'approved' OR legacy_unsigned = 1
+--     OR (signature_method IS NOT NULL AND signature_file_path IS NOT NULL
+--         AND signature_mime_type IS NOT NULL AND signature_mime_type IN ('image/png', 'image/jpeg')));
+
+ALTER TABLE approvals DROP CONSTRAINT IF EXISTS chk_approvals_signature_on_approve;

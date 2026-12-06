@@ -1,5 +1,7 @@
-/* pdf.spec.js — release: PDF laporan inspeksi selesai memuat tanda tangan
- * setiap tahap, dengan watermark di posisi TERSIMPAN (bukan posisi baru).
+/* pdf.spec.js — PDF laporan inspeksi selesai. Persetujuan baru TIDAK bertanda
+ * tangan (K-33); persetujuan LAMA yang bertanda tangan tetap dicetak dengan
+ * gambarnya, dengan watermark di posisi TERSIMPAN (bukan posisi baru) — data
+ * lama itu ditempelkan lewat support/db.js attachLegacySignature().
  *
  * Isi PDF sendiri berupa satu gambar per halaman (html2pdf/html2canvas), jadi
  * bukti rendering diambil dari #pdfContent yang dipotret html2pdf: piksel
@@ -12,7 +14,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from './support/test.js';
 import { loginViaUi, allInspeksiRow } from './support/ui.js';
-import { apiLogin, createInspectionFixture } from './support/api.js';
+import { apiLogin, approveViaApi, createInspectionFixture } from './support/api.js';
+import { attachLegacySignature } from './support/db.js';
 
 /**
  * PDF yang benar-benar berisi halaman: html2pdf menanam setiap halaman sebagai
@@ -31,18 +34,6 @@ const JPEG_BYTES = readFileSync(path.join(FIXTURES, 'signature.jpg'));
 // Rasio aspek SESUNGGUHNYA dari aset logo watermark (header PNG), bukan asumsi.
 const LOGO_BYTES = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'asset', 'company_logo.png'));
 const LOGO_ASPECT = LOGO_BYTES.readUInt32BE(16) / LOGO_BYTES.readUInt32BE(20);
-
-async function approve(session, inspectionId, stageId, { buffer, mimeType, method = 'upload' }, watermark = null) {
-    const multipart = {
-        stageId, signatureMethod: method,
-        signature: { name: mimeType === 'image/png' ? 'ttd.png' : 'ttd.jpg', mimeType, buffer },
-    };
-    if (watermark) Object.assign(multipart, { watermarkEnabled: 'true', watermarkX: String(watermark.x), watermarkY: String(watermark.y) });
-    const res = await session.context.post(`/api/inspections/${inspectionId}/approve`, {
-        headers: { 'X-CSRF-Token': session.csrfToken }, multipart,
-    });
-    expect(res.status(), await res.text()).toBe(200);
-}
 
 async function fetchJson(session, url) {
     const res = await session.context.get(url);
@@ -83,15 +74,21 @@ async function measureSignatures(page) {
     });
 }
 
-test('PDF inspeksi selesai: tanda tangan keempat tahap tertanam (termasuk Manajer SHE); watermark di posisi tersimpan persis; tanpa watermark bersih; berkas tanda tangan tidak berubah', async ({ page }) => {
+test('PDF inspeksi dengan tanda tangan LAMA: keempat tahap tertanam (termasuk Manajer SHE); watermark di posisi tersimpan persis; tanpa watermark bersih; berkas tanda tangan tidak berubah', async ({ page }) => {
     const arif = await apiLogin('arif');
     const inspection = await createInspectionFixture(arif);
-    await approve(await apiLogin('dewi'), inspection.id, 'koordinator_k3l', { buffer: PNG_BYTES, mimeType: 'image/png' }, { x: 0.3, y: 0.62 });
-    await approve(await apiLogin('andi'), inspection.id, 'manajer', { buffer: PNG_BYTES, mimeType: 'image/png', method: 'canvas' });
-    await approve(await apiLogin('sari'), inspection.id, 'manajer_she', { buffer: PNG_BYTES, mimeType: 'image/png' });
-    await approve(await apiLogin('hadi'), inspection.id, 'ketua_p2k3', { buffer: JPEG_BYTES, mimeType: 'image/jpeg' }, { x: 0.7, y: 0.35 });
+    for (const [username, stage] of [['dewi', 'koordinator_k3l'], ['andi', 'manajer'], ['sari', 'manajer_she'], ['hadi', 'ketua_p2k3']]) {
+        await approveViaApi(await apiLogin(username), inspection.id, stage);
+    }
+    const approved = await fetchJson(arif, `/api/inspections/${inspection.id}`);
+    expect(approved.status).toBe('completed');
+    const ids = Object.fromEntries(approved.approvalHistory.map((entry) => [entry.stage, entry.id]));
+    // Data lama: tanda tangan (PNG/JPEG, upload/canvas) + watermark pada dua tahap.
+    await attachLegacySignature(ids.koordinator_k3l, { bytes: PNG_BYTES, watermark: { x: 0.3, y: 0.62 } });
+    await attachLegacySignature(ids.manajer, { bytes: PNG_BYTES, method: 'canvas' });
+    await attachLegacySignature(ids.manajer_she, { bytes: PNG_BYTES });
+    await attachLegacySignature(ids.ketua_p2k3, { bytes: JPEG_BYTES, mime: 'image/jpeg', watermark: { x: 0.7, y: 0.35 } });
     const saved = await fetchJson(arif, `/api/inspections/${inspection.id}`);
-    expect(saved.status).toBe('completed');
     const byStage = Object.fromEntries(saved.approvalHistory.map((entry) => [entry.stage, entry]));
 
     const logoFailures = [];
@@ -139,25 +136,29 @@ test('PDF inspeksi selesai: tanda tangan keempat tahap tertanam (termasuk Manaje
     }
 });
 
-test('PDF: persetujuan lama tanpa tanda tangan diberi keterangan; inspeksi yang belum selesai tidak bisa dicetak', async ({ page }) => {
-    const admin = await apiLogin('admin');
-    const all = await fetchJson(admin, '/api/inspections');
-    const legacy = all.find((item) => item.status === 'completed' && item.approvalHistory.some((entry) => entry.decision === 'approved' && !entry.hasSignature));
-    expect(legacy, 'data seed memuat inspeksi selesai dengan persetujuan lama tanpa tanda tangan').toBeTruthy();
+test('PDF: persetujuan tanpa tanda tangan (semua yang baru) -> blok pengesahan berisi nama & tanggal, tanpa gambar/keterangan; inspeksi yang belum selesai tidak bisa dicetak', async ({ page }) => {
     const arif = await apiLogin('arif');
     const inReview = await createInspectionFixture(arif);
+    const completed = await createInspectionFixture(arif);
+    for (const [username, stage] of [['dewi', 'koordinator_k3l'], ['andi', 'manajer'], ['sari', 'manajer_she'], ['hadi', 'ketua_p2k3']]) {
+        await approveViaApi(await apiLogin(username), completed.id, stage);
+    }
 
-    await loginViaUi(page, 'admin');
+    await loginViaUi(page, 'arif');
     // Belum selesai: tombol PDF tidak dirender sama sekali (bukan tombol nonaktif).
     await expect((await allInspeksiRow(page, inReview.id)).locator('.btn-pdf, [data-action="cetakPDF"]')).toHaveCount(0);
 
-    const legacyRow = await allInspeksiRow(page, legacy.id);
+    const signatureRequests = [];
+    page.on('request', (req) => { if (/\/approvals\/\d+\/signature$/.test(req.url())) signatureRequests.push(req.url()); });
     const [download] = await Promise.all([
         page.waitForEvent('download', { timeout: 30_000 }),
-        legacyRow.locator('[data-action="cetakPDF"]').click(),
+        (await allInspeksiRow(page, completed.id)).locator('[data-action="cetakPDF"]').click(),
     ]);
     expectRenderedPdf(readFileSync(await download.path()));
-    const unsignedStages = legacy.approvalHistory.filter((entry) => entry.decision === 'approved' && !entry.hasSignature).length;
-    await expect(page.locator('#pdfContent .pdf-signature-note')).toHaveCount(unsignedStages);
-    await expect(page.locator('#pdfContent .pdf-signature-note').first()).toHaveText('Tanpa tanda tangan (data lama)');
+    expect(signatureRequests, 'tidak ada tanda tangan untuk diambil').toHaveLength(0);
+    await expect(page.locator('#pdfContent img.pdf-signature')).toHaveCount(0);
+    await expect(page.locator('#pdfContent .pdf-signature-note')).toHaveCount(0);
+    await expect(page.locator('#pdfContent .sign-item[data-stage] .sign-name')).toHaveText(['Dewi', 'Andi', 'Sari', 'Hadi']);
+    await expect(page.locator('#pdfContent')).not.toContainText('Tanpa tanda tangan');
+    await expect(page.locator('#pdfContent')).not.toContainText('tanda tangan elektronik');
 });

@@ -142,112 +142,11 @@
     transform: none;
 }
 
-/* Phase 17.4B — tanda tangan persetujuan: modal tanda tangan dan gambar
-   tanda tangan di daftar tahap. */
-
-.signature-modal-box {
-    max-width: 560px;
-}
-
-.signature-info {
-    font-size: 0.8rem;
-    color: #5a3a3a;
-    margin-bottom: 0.8rem;
-}
-
-.signature-methods {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-bottom: 0.8rem;
-}
-
-.signature-method {
-    flex: 1 1 180px;
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.6rem 0.8rem;
-    border: 1px solid #f0e0e0;
-    border-radius: 10px;
-    background: #faf8f8;
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: #3a2a2a;
-    cursor: pointer;
-}
-
-.signature-method:has(input:checked) {
-    border-color: #2e7d32;
-    background: #e8f5e9;
-}
-
-.signature-panel,
-.signature-preview {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.4rem;
-    margin-bottom: 0.8rem;
-    font-size: 0.75rem;
-    color: #5a3a3a;
-}
-
-.signature-panel[hidden],
-.signature-preview[hidden],
-.signature-preview [hidden] {
-    display: none;
-}
-
-.signature-panel input[type="file"] {
-    max-width: 100%;
-    font-size: 0.75rem;
-}
-
-/* touch-action: none — menggambar dengan jari tidak ikut menggulir halaman. */
-.signature-canvas {
-    display: block;
-    width: 100%;
-    height: 180px;
-    background: #fff;
-    border: 1px dashed #b0a0a0;
-    border-radius: 10px;
-    touch-action: none;
-    cursor: crosshair;
-}
-
-/* Phase 17.4D: bingkai ada di .signature-stage, bukan di gambar — area
-   watermark (posisi ternormalisasi 0..1) tepat sama dengan gambar tanda tangan. */
-.signature-stage {
-    position: relative;
-    max-width: 100%;
-    background: #fff;
-    border: 1px solid #f0e0e0;
-    border-radius: 8px;
-    overflow: hidden;
-}
-
-.signature-preview img {
-    display: block;
-    max-width: 100%;
-    max-height: 140px;
-}
-
-/* touch-action: none hanya saat watermark aktif — menggeser watermark dengan
-   jari tidak ikut menggulir halaman. */
-.signature-stage.watermark-on {
-    touch-action: none;
-    cursor: grab;
-}
-
-.signature-stage.watermark-dragging {
-    cursor: grabbing;
-}
-
-/* Watermark = logo perusahaan (src/asset/company_logo.png). Ukuran "contain"
-   tetap: maks. 35% lebar dan 65% tinggi tanda tangan, rasio aspek asli logo
-   dijaga (lebar/tinggi auto + max-*); opacity tetap. Sama di pratinjau,
-   riwayat, dan PDF (components/watermark.js watermarkBox). left/top = titik
+/* Gambar tanda tangan di daftar tahap — HANYA untuk persetujuan lama yang
+   bertanda tangan; persetujuan baru tidak bertanda tangan (K-33, modal tanda
+   tangan sudah dihapus). Logo watermark: ukuran tetap, maks. 35% lebar dan 65%
+   tinggi tanda tangan, rasio aspek asli dijaga, opacity tetap (sama di
+   riwayat dan PDF — components/watermark.js watermarkBox). left/top = titik
    TENGAH logo dari posisi tersimpan. */
 .signature-watermark {
     position: absolute;
@@ -263,45 +162,12 @@
     user-select: none;
 }
 
-/* Logo adalah <img>: aturan ukuran gambar tanda tangan (".signature-preview img",
-   ".stage-signature img") lebih spesifik dari ".signature-watermark" dan akan
-   menimpa ukurannya — di dua konteks itu batas logo dipasang ulang dengan
-   selektor yang lebih spesifik. */
-.signature-preview .signature-watermark,
+/* Logo adalah <img>: aturan ".stage-signature img" lebih spesifik dari
+   ".signature-watermark" dan akan menimpa ukurannya — batas logo dipasang
+   ulang dengan selektor yang lebih spesifik. */
 .stage-signature .signature-watermark {
     max-width: 35%;
     max-height: 65%;
-}
-
-.signature-watermark[hidden] {
-    display: none;
-}
-
-.signature-watermark-toggle {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    cursor: pointer;
-}
-
-.signature-watermark-hint {
-    color: #8a6a6a;
-}
-
-.signature-error {
-    min-height: 1em;
-    margin-bottom: 0.6rem;
-    font-size: 0.75rem;
-    color: #c62828;
-}
-
-.signature-confirm {
-    padding: 0.5rem 1.4rem;
-}
-
-.signature-confirm:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
 }
 
 /* Bingkai di tautan, bukan gambar — watermark diposisikan terhadap gambar (Phase 17.4D). */
@@ -321,12 +187,6 @@
     display: block;
     max-width: 140px;
     max-height: 44px;
-}
-
-.stage-signature-note {
-    font-size: 0.6rem;
-    font-style: italic;
-    color: #8a6a6a;
 }
 
 /* Release: seluruh attempt satu tahap (riwayat append-only), urut attempt.

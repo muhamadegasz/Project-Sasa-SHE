@@ -67,15 +67,14 @@ function buildPerbaikanRows(item) {
 }
 
 /**
- * Gambar tanda tangan satu persetujuan di PDF (release): gambar yang sudah
- * disiapkan prepareSignatureImages() (tanda tangan + watermark di posisi
- * tersimpan), keterangan "data lama" untuk persetujuan tanpa tanda tangan,
- * atau garis kosong bila gambar tidak disediakan pemanggil.
+ * Gambar tanda tangan satu persetujuan di PDF — hanya untuk persetujuan LAMA
+ * yang memang bertanda tangan (gambar disiapkan prepareSignatureImages(),
+ * dengan watermark di posisi tersimpan). Persetujuan tanpa tanda tangan
+ * (semua persetujuan baru, K-33) tidak menampilkan apa pun: nama, jabatan, dan
+ * tanggal persetujuan sudah cukup.
  */
 function buildSignatureImage(approval, signatureImages) {
-    if (!approval.hasSignature || approval.id == null) {
-        return '<div class="pdf-signature-note" style="font-size:0.6rem;font-style:italic;color:#888;">Tanpa tanda tangan (data lama)</div>';
-    }
+    if (!approval.hasSignature || approval.id == null) return '';
     const src = signatureImages.get(approval.id);
     if (!src) return '';
     return `<img class="pdf-signature" src="${escapeHtml(src)}" alt="Tanda tangan ${escapeHtml(approval.reviewerName || '')}" style="display:block;max-width:170px;max-height:64px;margin:0.2rem auto;">`;
@@ -85,7 +84,7 @@ function buildSignatureImage(approval, signatureImages) {
  * Phase 17.2: satu blok per tahap pengesahan yang dilalui inspeksi ini
  * (applicableStages — inspeksi lama tanpa Manajer SHE tidak mendapat blok kosongnya),
  * dari keputusan terakhirnya.
- * Release: termasuk gambar tanda tangan keputusan itu (+ watermark bila ada).
+ * Persetujuan lama yang bertanda tangan menyertakan gambarnya (+ watermark bila ada).
  */
 function buildApprovalSignatures(item, signatureImages) {
     return applicableStages(item).map(s => {
@@ -105,7 +104,7 @@ function buildApprovalSignatures(item, signatureImages) {
         return `
             <div class="sign-item">
                 <div style="font-size:0.7rem;color:#888;">${escapeHtml(s.title)}</div>
-                <div style="font-size:0.8rem;color:#aaa;">Belum ditandatangani</div>
+                <div style="font-size:0.8rem;color:#aaa;">Belum disetujui</div>
                 <div class="sign-line" style="border-color:#ddd;"></div>
             </div>
         `;
@@ -118,7 +117,7 @@ function buildApprovalSignatures(item, signatureImages) {
  * endpoint terotorisasi lalu digabung dengan watermark di posisi tersimpan
  * (components/watermark.js). Hasilnya URL blob: sementara — sumber sama
  * dengan halaman, jadi html2canvas bisa merendernya tanpa masalah CORS.
- * Persetujuan lama tanpa tanda tangan dilewati. Gagal memuat satu tanda
+ * Persetujuan tanpa tanda tangan (semua yang baru) dilewati. Gagal memuat satu tanda
  * tangan = error (PDF tidak dibuat setengah-setengah).
  *
  * @returns {Promise<{ images: Map<number, string>, release: () => void }>}
@@ -289,8 +288,6 @@ export function buildInspectionReportHtml(item, signatureImages = new Map(), pho
                             <i class="fas fa-check-circle"></i>
                             Dokumen ini dihasilkan oleh <strong>Sistem Informasi K3 SHE Sasa</strong>. Setiap tahap
                             persetujuan tercatat di sistem beserta nama penyetuju dan tanggal keputusannya.
-                            <br>
-                            <span style="font-size:0.65rem;">Tanda tangan pada dokumen ini berupa gambar tanda tangan yang dibubuhkan melalui sistem, bukan tanda tangan elektronik tersertifikasi.</span>
                         </div>
 
                         <div style="margin-top:0.5rem;font-size:0.6rem;color:#aaa;text-align:center;">

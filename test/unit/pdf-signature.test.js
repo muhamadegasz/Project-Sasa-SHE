@@ -1,4 +1,5 @@
-/* pdf-signature.test.js — release: tanda tangan + watermark di PDF.
+/* pdf-signature.test.js — tanda tangan + watermark di PDF (hanya persetujuan LAMA
+ * yang bertanda tangan; persetujuan baru tanpa tanda tangan, K-33).
  *
  * Bagian murni saja: geometri watermark (sama dengan pratinjau/riwayat) dan
  * markup blok pengesahan PDF. Penggambaran kanvas & pengambilan gambar
@@ -58,7 +59,7 @@ function completed(history) {
 }
 const approved = (id, stage, extra = {}) => ({ id, stage, attempt: 1, decision: 'approved', reviewerName: `R${id}`, hasSignature: true, decidedAt: '2026-01-01', ...extra });
 
-test('PDF: setiap tahap bertanda tangan memakai gambar yang disiapkan; persetujuan lama tanpa tanda tangan diberi keterangan', () => {
+test('PDF: persetujuan lama bertanda tangan memakai gambar yang disiapkan; persetujuan tanpa tanda tangan tidak menampilkan apa pun selain nama & tanggal', () => {
     const item = completed([
         approved(1, 'koordinator_k3l', { watermark: { x: 0.2, y: 0.7 } }),
         approved(2, 'manajer', { watermark: null }),
@@ -67,8 +68,18 @@ test('PDF: setiap tahap bertanda tangan memakai gambar yang disiapkan; persetuju
     const html = buildInspectionReportHtml(item, new Map([[1, 'blob:http://x/aaa'], [2, 'blob:http://x/bbb']]));
     const sources = [...html.matchAll(/<img class="pdf-signature" src="([^"]*)"/g)].map((match) => match[1]);
     assert.deepEqual(sources, ['blob:http://x/aaa', 'blob:http://x/bbb']);
-    assert.ok(html.includes('Tanpa tanda tangan (data lama)'));
-    assert.equal((html.match(/Tanpa tanda tangan \(data lama\)/g) || []).length, 1);
+    assert.ok(!html.includes('Tanpa tanda tangan'), 'tanpa keterangan "data lama" — tanpa tanda tangan itu normal');
+    assert.ok(html.includes('R3'), 'nama penyetuju tetap tercetak');
+});
+
+test('PDF: semua persetujuan tanpa tanda tangan (kasus normal setelah K-33) -> blok pengesahan lengkap, tanpa <img> tanda tangan', () => {
+    const none = { hasSignature: false };
+    const item = completed([
+        approved(1, 'koordinator_k3l', none), approved(2, 'manajer', none), approved(3, 'manajer_she', none), approved(4, 'ketua_p2k3', none),
+    ]);
+    const html = buildInspectionReportHtml(item);
+    assert.ok(!html.includes('pdf-signature"'));
+    for (const name of ['R1', 'R2', 'R3', 'R4']) assert.ok(html.includes(`<div class="sign-name">${name}</div>`), name);
 });
 
 test('PDF: yang dicetak adalah keputusan TERAKHIR tiap tahap (persetujuan ulang), bukan attempt yang ditolak', () => {
@@ -92,13 +103,12 @@ test('PDF: tanpa gambar disiapkan -> tidak ada <img> tanda tangan; src dan nama 
     assert.ok(html.includes('src="&quot;&gt;&lt;script&gt;'));
 });
 
-test('PDF footer: netral — tanpa klaim tanda tangan elektronik tersertifikasi/keabsahan hukum, tanpa tanggal "ditandatangani" = waktu cetak', () => {
+test('PDF footer: netral — tanpa klaim tanda tangan elektronik/keabsahan hukum, tanpa membahas tanda tangan sama sekali', () => {
     const html = buildInspectionReportHtml(completed([approved(1, 'koordinator_k3l')]));
     const footer = html.slice(html.indexOf('class="pdf-footer"'));
-    for (const claim of [/ditandatangani dan disetujui secara elektronik/i, /sah dan berlaku/i, /bukti resmi/i]) {
+    for (const claim of [/ditandatangani dan disetujui secara elektronik/i, /sah dan berlaku/i, /bukti resmi/i, /tanda tangan elektronik/i]) {
         assert.doesNotMatch(footer, claim);
     }
-    assert.match(footer, /bukan tanda tangan elektronik tersertifikasi/);
     assert.match(footer, /tercatat di sistem beserta nama penyetuju dan tanggal keputusannya/);
 });
 

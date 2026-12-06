@@ -49,9 +49,6 @@ window.showToast = showToast;
 
 import { renderCalendar, changeCalendarMonth, showDayEvents } from './presentation/views/calendar.view.js';
 import { openApprovalModal } from './presentation/views/approval.view.js';
-import {
-    closeSignatureModal, getPendingApproval, openSignatureModal, setSignatureSubmitting, showSignatureError,
-} from './presentation/views/signature-modal.view.js';
 import { openDetailModal } from './presentation/views/detail-modal.view.js';
 import {
     USER_SEARCH_FIELDS, closeDeleteUserDialog, closeUserModal, goToUsersPage, openDeleteUserDialog, openUserModal,
@@ -156,14 +153,6 @@ const PESAN_GAGAL = {
     REJECTION_REASON_REQUIRED: '⚠️ Alasan penolakan wajib diisi',
     REJECTION_REASON_INVALID: '⚠️ Alasan penolakan harus berupa teks',
     REJECTION_REASON_TOO_LONG: '⚠️ Alasan penolakan maksimal 1000 karakter',
-    SIGNATURE_REQUIRED: '✍️ Tanda tangan wajib dibubuhkan untuk menyetujui',
-    SIGNATURE_METHOD_INVALID: '⚠️ Cara tanda tangan tidak dikenal',
-    SIGNATURE_CONTENT_INVALID: '⚠️ Tanda tangan harus berupa gambar PNG atau JPG',
-    SIGNATURE_TOO_LARGE: '⚠️ Ukuran gambar tanda tangan maksimal 1 MB',
-    SIGNATURE_NOT_ALLOWED: '⚠️ Penolakan tidak memerlukan tanda tangan',
-    WATERMARK_INVALID: '⚠️ Isian watermark tidak valid',
-    WATERMARK_POSITION_REQUIRED: '⚠️ Posisi watermark wajib diisi',
-    WATERMARK_POSITION_INVALID: '⚠️ Posisi watermark harus berada di dalam area tanda tangan',
     FORBIDDEN: '⛔ Anda tidak berwenang untuk aksi ini',
     NOT_EDITABLE: '⚠️ Inspeksi ini tidak bisa diubah pada status sekarang',
     NOT_SUBMITTABLE: '⚠️ Inspeksi ini tidak bisa diajukan pada status sekarang',
@@ -495,68 +484,49 @@ function switchTab(tabName) {
 // ========== APPROVAL FUNCTIONS ==========
 // ========================================================================
 
-// Phase 17.4B: "Setujui" membuka modal tanda tangan — persetujuan baru
-// dikirim dari sana (confirmApprove). Modal hanya dibuka untuk peninjau yang
-// boleh memutuskan tahap yang sedang berjalan, memakai aturan domain yang sama
-// dengan server (canApprove); ini kenyamanan UI, server tetap memeriksa ulang.
+// "Setujui" langsung menyetujui tahap yang sedang berjalan setelah konfirmasi —
+// tanpa tanda tangan (docs/DECISIONS.md K-33). Pemeriksaan di browser memakai
+// aturan domain yang sama dengan server (canApprove); ini kenyamanan UI,
+// server tetap memeriksa ulang.
+let approving = false;
+
 async function approveStage(inspeksiId, stageId) {
+    if (approving) return;
     const stage = findStage(stageId);
     if (!stage) { showToast(pesanGagal('STAGE_NOT_FOUND')); return; }
     const item = await inspectionRepository.findById(inspeksiId);
     if (!item) { showToast(pesanGagal('NOT_FOUND')); return; }
     if (!isAwaitingStage(item, stageId)) { showToast(pesanGagal('STAGE_NOT_CURRENT')); return; }
     if (!canApprove(getCurrentUser(), item)) { showToast(pesanGagal('FORBIDDEN')); return; }
-    openSignatureModal({ inspectionId: inspeksiId, stage, messageFor: pesanGagal });
-}
+    if (!confirm(`Setujui inspeksi ${inspeksiId} sebagai ${stage.title}?`)) return;
 
-let approving = false;
-
-/**
- * Kegagalan persetujuan. Masalah tanda tangan/watermark -> modal tetap terbuka
- * dengan tanda tangan yang sama, supaya bisa diperbaiki. Selain itu (tahap sudah
- * berubah, akses hilang, dst) tanda tangannya tidak lagi berguna -> modal
- * tanda tangan ditutup.
- */
-function handleApproveFailure(reason) {
-    const message = pesanGagal(reason);
-    if (/^(SIGNATURE|WATERMARK)_/.test(String(reason))) { showSignatureError(message); return; }
-    closeSignatureModal();
-    showToast(message);
-}
-
-async function confirmApprove() {
-    const pending = getPendingApproval();
-    if (!pending || approving) return;
     approving = true;
-    setSignatureSubmitting(true);
     try {
         let result;
         try {
-            result = await approvalService.approve(pending.inspectionId, pending.stageId, getCurrentUser(), pending.signature, pending.watermark);
+            result = await approvalService.approve(inspeksiId, stageId, getCurrentUser());
         } catch (error) {
             // Penolakan server (4xx) dari repository browser -> kode alasannya.
             if (error instanceof ApiError && error.status !== 401 && error.body?.error) {
-                handleApproveFailure(error.body.error);
+                showToast(pesanGagal(error.body.error));
                 return;
             }
             throw error;
         }
-        if (!result.ok) { handleApproveFailure(result.reason); return; }
+        if (!result.ok) { showToast(pesanGagal(result.reason)); return; }
 
-        const { stage, fullyApproved } = result.data;
+        const { fullyApproved } = result.data;
         showToast(fullyApproved
             ? '🎉 Semua tahap pengesahan telah disetujui! Inspeksi selesai.'
-            : `✅ ${stage.title} telah menyetujui inspeksi ${pending.inspectionId}`);
+            : `✅ ${stage.title} telah menyetujui inspeksi ${inspeksiId}`);
 
         // Phase 17.3A: modal ditutup, TIDAK dibuka ulang — keputusan tahap ini
         // sudah selesai. Penyetuju tetap bisa membukanya lagi dari daftar
         // (hanya-baca: visibilitas lewat riwayat persetujuan, bukan hak memutuskan).
-        closeSignatureModal();
         closeModal('approvalModal');
         await refreshAll();
     } finally {
         approving = false;
-        setSignatureSubmitting(false);
     }
 }
 
@@ -619,9 +589,10 @@ async function cetakPDF(id) {
 
     showToast('📄 Sedang membuat PDF...');
 
-    // Release: tanda tangan (+ watermark di posisi tersimpan) diambil lewat
-    // endpoint terotorisasi SEBELUM render. Gagal memuat -> PDF tidak dibuat,
-    // bukan PDF "bertanda tangan" dengan tanda tangan yang hilang diam-diam.
+    // Persetujuan LAMA yang bertanda tangan: gambarnya (+ watermark di posisi
+    // tersimpan) diambil lewat endpoint terotorisasi SEBELUM render. Gagal memuat
+    // -> PDF tidak dibuat, bukan PDF dengan tanda tangan yang hilang diam-diam.
+    // Persetujuan baru tidak bertanda tangan (K-33) dan dilewati.
     releasePdfImages();
     let prepared;
     try {
@@ -1227,7 +1198,7 @@ document.getElementById('batalEditInspeksi').addEventListener('click', () => clo
  * mencegah salah klik — wewenangnya diperiksa server.
  */
 async function hapusInspeksiAdmin(id) {
-    if (!confirm(`Hapus inspeksi ${id} secara permanen?\n\nSeluruh temuan, tindakan perbaikan, foto, dan riwayat pengesahan (termasuk tanda tangan) inspeksi ini ikut terhapus. Tindakan ini tidak bisa dibatalkan.`)) return;
+    if (!confirm(`Hapus inspeksi ${id} secara permanen?\n\nSeluruh temuan, tindakan perbaikan, foto, dan riwayat pengesahan inspeksi ini ikut terhapus. Tindakan ini tidak bisa dibatalkan.`)) return;
     const data = await runAdminAction('hapus inspeksi', () => inspectionService.removeAsAdmin(id, getCurrentUser()));
     if (!data) return;
     await refreshAll();
@@ -1564,7 +1535,6 @@ registerAction('editInspeksi', (el) => editInspeksi(el.dataset.id));
 registerAction('ajukanInspeksi', (el) => ajukanInspeksi(el.dataset.id));
 registerAction('hapusDraftInspeksi', (el) => hapusDraftInspeksi(el.dataset.id));
 registerAction('confirmReject', () => confirmReject());
-registerAction('confirmApprove', () => confirmApprove());
 registerAction('hapusInspeksiAdmin', (el) => hapusInspeksiAdmin(el.dataset.id));
 registerAction('openUserModal', () => openUserModal(null, adminPlants));
 registerAction('editUser', (el) => editUser(el.dataset.id));
@@ -1583,7 +1553,6 @@ export {
     approveStage,
     cetakPDF,
     changeCalendarMonth,
-    confirmApprove,
     confirmReject,
     editInspeksi,
     editJadwal,

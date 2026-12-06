@@ -1424,6 +1424,8 @@ end-to-end: byte tersimpan di disk, tersaji kembali sebagai gambar sungguhan.
 
 ## K-26: Phase 17.4A — Tanda tangan persetujuan: penyimpanan & fondasi backend
 
+> **Sebagian digantikan oleh K-33**: tanda tangan tidak lagi wajib (CHECK dicabut migrasi 009, `approve` tanpa multipart). Penyajian & penyimpanan tanda tangan LAMA tetap berlaku.
+
 Hanya backend/API. Belum ada UI unggah/kanvas, pratinjau, watermark, tanda tangan di PDF, atau
 QR. Istilahnya "tanda tangan digital" dalam arti **pembubuhan gambar tanda tangan**, bukan tanda
 tangan elektronik tersertifikasi.
@@ -1499,6 +1501,8 @@ sama di `http://localhost/project-sasa-she/`), sehingga `.env`, `.git/` (termasu
   sungguhan di disk, jadi variasi huruf tidak bisa melewati allowlist.
 
 ## K-28: Phase 17.4B — UI tanda tangan persetujuan
+
+> **Digantikan oleh K-33**: persetujuan baru tidak lagi bertanda tangan; modal tanda tangan dihapus. Teks di bawah dipertahankan sebagai riwayat keputusan.
 
 Hanya frontend; kontrak backend K-26 tidak berubah.
 
@@ -1602,3 +1606,41 @@ Akar masalah: tidak ada relasi sama sekali antara `inspections` dan `schedules`.
   jadwal Terlaksana tidak bisa diubah/dihapus.
 - **Revisi:** tautan asli dipertahankan (isian jadwal diabaikan; plant tidak boleh menjauh dari plant
   jadwal); ajukan ulang tidak menandai ulang. Admin menghapus laporannya -> jadwal kembali belum Terlaksana.
+
+## K-33: Persetujuan tanpa tanda tangan ("cukup setujui") — menggantikan sebagian K-26, K-28, dan watermark
+Perubahan kebutuhan dari pengguna: tanda tangan pada persetujuan **tidak perlu**; cukup menyetujui.
+K-26 (tanda tangan wajib), K-28 (modal tanda tangan), dan watermark (Phase 17.4D) **tidak berlaku
+lagi untuk persetujuan baru**. Data lama tidak dihapus.
+
+- **Alur baru:** "Setujui" -> konfirmasi (`confirm()` seperti ajukan/hapus) -> `POST /approve` JSON
+  `{ stageId }`. Modal `#signatureModal`, `signature-modal.view.js`, `signature-pad.js`,
+  `domain/signature-rules.js` (aturan tanda tangan + watermark), dan `SIGNATURE_METHOD` dihapus.
+  `approvalService.approve(inspectionId, stageId, reviewer)` — tanpa argumen tanda tangan/watermark.
+- **API:** `approve` tidak lagi multipart dan tidak membaca field tanda tangan/watermark; field itu bila
+  tetap dikirim (klien lama yang basi) **diabaikan, tidak pernah disimpan**. Kode galat `SIGNATURE_*` /
+  `WATERMARK_*` dihapus. `reject` tidak berubah (alasan wajib); `SIGNATURE_NOT_ALLOWED` ikut dihapus
+  karena tidak ada lagi tanda tangan yang perlu ditolak.
+- **Migrasi 009** hanya mencabut CHECK `chk_approvals_signature_on_approve` (004: persetujuan wajib
+  bertanda tangan) — kalau tidak, INSERT persetujuan ditolak MariaDB. **Harus dijalankan**
+  (`npm run db:migrate`) di database pengembangan/produksi sebelum backend baru dipakai. CHECK lain
+  (CANVAS = PNG, MIME hanya pada persetujuan, `UNIQUE signature_file_path`, posisi watermark) dibiarkan:
+  semuanya hanya membatasi data tanda tangan yang ada dan tetap benar untuk baris tanpa tanda tangan.
+- **Data lama (non-destruktif):** kolom `signature_*`, `watermark_*`, `legacy_unsigned`, berkas di
+  `uploads/signatures/`, dan endpoint `GET /api/inspections/:id/approvals/:approvalId/signature`
+  **dipertahankan**. Persetujuan lama yang bertanda tangan tetap tampil di riwayat dan tetap dicetak di
+  PDF (gambar + watermark di posisi tersimpan, `components/watermark.js`); berkasnya tetap ikut dihapus
+  saat Admin menghapus inspeksinya. Persetujuan tanpa tanda tangan (semua yang baru, dan data lama yang
+  memang tak bertanda tangan) tidak menampilkan apa pun selain nama & tanggal — keterangan "Tanpa
+  tanda tangan (data lama)" dihapus karena kini itulah keadaan normal.
+- **PDF:** Lembar Pengesahan tetap satu blok per tahap (nama, jabatan, tanggal); tahap yang belum
+  disetujui kini bertuliskan "Belum disetujui" (bukan "Belum ditandatangani"). Kalimat footer
+  "bukan tanda tangan elektronik tersertifikasi" dihapus (tidak ada lagi tanda tangan di dokumen baru).
+- **Bila tanda tangan ingin dikembalikan:** pulihkan lewat riwayat git (komit sebelum K-33) —
+  `signature-modal.view.js`, `signature-pad.js`, `signature-rules.js`, parser multipart
+  `parseSignatureUpload`/`storeSignatureFile`, dan migrasi baru yang memasang kembali CHECK (rollback
+  manual ada di komentar `009_approval_no_signature.sql`; baris persetujuan tanpa tanda tangan harus
+  lebih dulu diberi `legacy_unsigned = 1`).
+- Diuji: unit (tanpa tanda tangan; data lama di PDF/riwayat), API (approve JSON, field tanda tangan
+  diabaikan, penyajian tanda tangan lama, CHECK tercabut, penghapusan berkas lama oleh Admin), E2E
+  (konfirmasi Setujui, riwayat, PDF baru & lama).
+

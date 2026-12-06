@@ -19,7 +19,6 @@ import { apiLogin, createInspectionFixture, createScheduleFixture } from './supp
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const PHOTO_JPEG = readFileSync(path.join(FIXTURES, 'e2e-foto-bukti.jpg'));   // 320 x 240
 const PHOTO_PNG = readFileSync(path.join(FIXTURES, 'signature.png'));          // 160 x 48
-const SIGNATURE_PNG = PHOTO_PNG;
 const PHOTO_URL = /\/api\/inspections\/photos\/\d+\/file$/;
 
 /** Inspeksi (plant 1) dengan foto sungguhan lewat multipart, lalu diajukan. */
@@ -42,15 +41,13 @@ async function createWithPhotos(session, { dekat = [], jauh = [], plantId = 1 } 
     return (await submitted.json()).inspection;
 }
 
-async function approve(session, inspectionId, stageId, watermark = null) {
-    const multipart = { stageId, signatureMethod: 'upload', signature: { name: 'ttd.png', mimeType: 'image/png', buffer: SIGNATURE_PNG } };
-    if (watermark) Object.assign(multipart, { watermarkEnabled: 'true', watermarkX: String(watermark.x), watermarkY: String(watermark.y) });
-    const res = await session.context.post(`/api/inspections/${inspectionId}/approve`, { headers: { 'X-CSRF-Token': session.csrfToken }, multipart });
+async function approve(session, inspectionId, stageId) {
+    const res = await session.context.post(`/api/inspections/${inspectionId}/approve`, { headers: { 'X-CSRF-Token': session.csrfToken }, data: { stageId } });
     expect(res.status(), await res.text()).toBe(200);
 }
 
 async function completeAll(inspectionId) {
-    await approve(await apiLogin('dewi'), inspectionId, 'koordinator_k3l', { x: 0.5, y: 0.5 });
+    await approve(await apiLogin('dewi'), inspectionId, 'koordinator_k3l');
     await approve(await apiLogin('andi'), inspectionId, 'manajer');
     await approve(await apiLogin('sari'), inspectionId, 'manajer_she');
     await approve(await apiLogin('hadi'), inspectionId, 'ketua_p2k3');
@@ -199,7 +196,7 @@ test('Aksi Pengesahan di tabel hanya untuk peninjau berwenang atas tahap berjala
     }
 });
 
-test('PDF: beberapa foto dokumentasi asli tertanam (ukuran asli, bisa berlanjut ke halaman berikut); tanda tangan + watermark & footer tetap', async ({ page }) => {
+test('PDF: beberapa foto dokumentasi asli tertanam (ukuran asli, bisa berlanjut ke halaman berikut); blok pengesahan tanpa tanda tangan & footer tetap', async ({ page }) => {
     const arif = await apiLogin('arif');
     const inspection = await createWithPhotos(arif, {
         dekat: [['dekat-1.jpg', PHOTO_JPEG, 'image/jpeg'], ['dekat-2.jpg', PHOTO_JPEG, 'image/jpeg']],
@@ -222,11 +219,9 @@ test('PDF: beberapa foto dokumentasi asli tertanam (ukuran asli, bisa berlanjut 
     expect(report.text).toMatch(/Dokumentasi Foto/);
     expect(report.text).toContain('4 foto');
 
-    expect(report.signatures, 'tanda tangan keempat tahap').toHaveLength(4);
-    for (const { src } of report.signatures) expect(src).toMatch(/^blob:/);
-    expect(report.signatures[0].red, 'watermark Koordinator tetap tergambar').toBeGreaterThan(50);
+    expect(report.signatures, 'persetujuan baru tanpa tanda tangan (K-33)').toHaveLength(0);
     expect(report.text).toContain('Dokumen ini dihasilkan oleh Sistem Informasi K3 SHE Sasa');
-    expect(report.text).toContain('bukan tanda tangan elektronik tersertifikasi');
+    expect(report.text).not.toContain('tanda tangan elektronik');
     await expect(page.locator('#toastMessage')).toContainText('berhasil dicetak');
     await arif.context.dispose();
 });
@@ -243,7 +238,7 @@ test('PDF: tanpa foto -> "Tidak ada dokumentasi foto." dan PDF tetap valid; foto
     const empty = await readReport(page);
     expect(empty.text).toContain('Tidak ada dokumentasi foto.');
     expect(empty.photos).toHaveLength(0);
-    expect(empty.signatures).toHaveLength(4);
+    expect(empty.signatures).toHaveLength(0);
 
     // INS-001 (seed, milik arif, selesai): baris fotonya ada, berkasnya tidak ada di server.
     const seeded = await (await page.request.get(`${API}/inspections/INS-001`)).json();

@@ -136,33 +136,20 @@ export async function removeAsAdmin(inspectionId) {
 /**
  * Menyetujui/menolak tahap yang sedang berjalan — memicu endpoint aksi bisnis
  * penuh di backend (approve() atau reject() dijalankan LAGI di sana, dengan
- * data server yang terbaru). Hanya tahap (sebagai penjaga "layar basi"),
- * alasan penolakan, dan — Phase 17.4A — tanda tangan persetujuan yang
- * dikirim; identitas penyetuju, attempt, dan status berikutnya selalu
- * dihitung server, bukan diambil dari body request. Tanda tangan dikirim
- * sebagai berkas (multipart), dan format sungguhannya dideteksi ulang server.
+ * data server yang terbaru). Hanya tahap (sebagai penjaga "layar basi") dan
+ * alasan penolakan yang dikirim; identitas penyetuju, attempt, dan status
+ * berikutnya selalu dihitung server, bukan diambil dari body request.
+ * Persetujuan tidak bertanda tangan (K-33).
  * Penolakan server (4xx) dilempar sebagai ApiError oleh api-client.js.
  *
  * @returns {Promise<boolean>} true — sama dengan kontrak versi MySQL
  */
-export async function recordDecision(inspectionId, decision, _nextState, signature = null) {
+export async function recordDecision(inspectionId, decision, _nextState) {
     const base = `/inspections/${encodeURIComponent(inspectionId)}`;
     if (decision.decision === APPROVAL_DECISION.REJECTED) {
         await apiPost(`${base}/reject`, { stageId: decision.stage, reason: decision.rejectionReason });
     } else {
-        const formData = new FormData();
-        formData.append('stageId', decision.stage);
-        if (signature) {
-            formData.append('signatureMethod', signature.method);
-            formData.append('signature', signature.file);
-        }
-        // Phase 17.4D: posisi watermark hanya dikirim bila aktif.
-        formData.append('watermarkEnabled', decision.watermark ? 'true' : 'false');
-        if (decision.watermark) {
-            formData.append('watermarkX', String(decision.watermark.x));
-            formData.append('watermarkY', String(decision.watermark.y));
-        }
-        await apiPost(`${base}/approve`, formData);
+        await apiPost(`${base}/approve`, { stageId: decision.stage });
     }
     return true;
 }

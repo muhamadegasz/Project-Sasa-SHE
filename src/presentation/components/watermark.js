@@ -1,12 +1,13 @@
 /* watermark.js — watermark logo perusahaan (src/asset/company_logo.png).
  *
- * Satu sumber untuk ketiga tampilan watermark: pratinjau di modal tanda
- * tangan (signature-modal.view.js), riwayat pengesahan (approval.view.js),
- * dan PDF (composeSignature di bawah). Geometrinya SAMA dengan aturan CSS
- * .signature-watermark di 08-approval.css:
+ * Hanya untuk tanda tangan LAMA yang sudah punya watermark (persetujuan baru
+ * tidak bertanda tangan sama sekali, K-33): riwayat pengesahan
+ * (approval.view.js) dan PDF (composeSignature di bawah) — satu sumber untuk
+ * keduanya. Geometrinya SAMA dengan aturan CSS .signature-watermark di
+ * 08-approval.css:
  *
  *   - (x, y) tersimpan = TITIK TENGAH logo, ternormalisasi 0..1 terhadap gambar
- *     tanda tangan (domain/signature-rules.js) — posisi tersimpan adalah
+ *     tanda tangan (kolom approvals.watermark_x/y) — posisi tersimpan adalah
  *     sumber kebenaran, tidak pernah diubah atau dibatasi ulang saat dirender;
  *   - ukuran logo "contain": selebar-lebarnya 35% lebar tanda tangan dan
  *     setinggi-tingginya 65% tingginya, rasio aspek asli logo selalu dijaga
