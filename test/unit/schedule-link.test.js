@@ -24,7 +24,6 @@ const tulus = { id: 2, displayName: 'Tulus', role: 'safety_officer' };
 const dewiPlant9 = { id: 5, displayName: 'Dewi', role: 'koordinator_k3l', plantId: 9 };
 const andi = { id: 6, displayName: 'Andi', role: 'manajer_bagian' };
 const admin = { id: 9, displayName: 'Admin', role: 'admin' };
-const SIGNATURE = { method: 'upload', mimeType: 'image/png', size: 2048, file: 'png-bytes' };
 
 const schedule = (id, overrides = {}) => ({
     id, plantId: 9, plantName: 'Logistic', periode: 4, tahun: 2026, minggu: 1, tanggalJadwal: '2026-10-26',
@@ -97,7 +96,7 @@ test('draft bertautan jadwal: tautan tersimpan, jadwal BELUM Terlaksana; pengaju
     assert.deepEqual([stored.status, stored.currentApprovalStage, stored.approvalHistory.length], ['in_review', 'koordinator_k3l', 0]);
 
     // Pengesahan berjalan seperti biasa dan tidak mengubah jadwal.
-    assert.equal((await approvalService.approve(draft.id, 'koordinator_k3l', dewiPlant9, SIGNATURE)).ok, true);
+    assert.equal((await approvalService.approve(draft.id, 'koordinator_k3l', dewiPlant9)).ok, true);
     assert.deepEqual([(await scheduleOf('SCH-001')).status, (await inspectionFake.findById(draft.id)).currentApprovalStage], ['selesai', 'manajer']);
 });
 
@@ -179,7 +178,7 @@ test('revisi & ajukan ulang: tautan asli dipertahankan (isian jadwal diabaikan),
     const draft = (await createAs(arif, { scheduleId: 'SCH-001' })).data.inspection;
     await inspectionService.submit(draft.id, arif);
     const realizedOn = (await scheduleOf('SCH-001')).tanggalRealisasi;
-    await approvalService.approve(draft.id, 'koordinator_k3l', dewiPlant9, SIGNATURE);
+    await approvalService.approve(draft.id, 'koordinator_k3l', dewiPlant9);
     await approvalService.reject(draft.id, 'manajer', andi, 'Lengkapi foto');
 
     const revising = await inspectionFake.findById(draft.id);

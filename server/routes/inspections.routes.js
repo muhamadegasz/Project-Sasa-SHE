@@ -13,7 +13,6 @@ import { requireRole } from '../middleware/session-auth.js';
 import { sendResult } from '../middleware/to-http.js';
 import { asyncHandler } from '../middleware/async-handler.js';
 import { upload, UPLOAD_DIR, verifyImageContent, cleanupUploadedFiles } from '../config/upload.js';
-import { detectSignatureMimeType, parseSignatureUpload } from '../config/signature-storage.js';
 import { checkPageRequest, pageSummary } from '../../src/shared/pagination.js';
 
 export const inspectionsRouter = Router();
@@ -152,58 +151,22 @@ inspectionsRouter.delete('/:id', requireRole('safety_officer', 'admin'), asyncHa
     sendResult(res, result);
 }));
 
-/**
- * Tanda tangan dari permintaan approve (Phase 17.4A), atau null bila tidak
- * ada data tanda tangan sama sekali. mimeType adalah hasil deteksi ISI berkas
- * (PNG/JPEG saja), bukan nama berkas atau Content-Type klien. Tidak ada jalur
- * base64/data URL: kanvas mengirim PNG sebagai berkas biasa, jadi string di
- * field `signature` tidak pernah didekode (-> SIGNATURE_REQUIRED).
- */
-function signatureFromRequest(req) {
-    if (!req.file && req.body.signatureMethod === undefined && req.body.signature === undefined) return null;
-    return {
-        method: req.body.signatureMethod,
-        mimeType: req.file ? detectSignatureMimeType(req.file.buffer) : null,
-        size: req.file ? req.file.size : 0,
-        file: req.file ? req.file.buffer : null,
-    };
-}
-
-/**
- * Watermark dari permintaan approve (Phase 17.4D), atau null bila tidak ada
- * field watermark sama sekali (= tidak aktif). Nilai diteruskan mentah —
- * seluruh validasinya di domain/signature-rules.js checkWatermark.
- */
-function watermarkFromRequest(req) {
-    const { watermarkEnabled, watermarkX, watermarkY } = req.body;
-    if (watermarkEnabled === undefined && watermarkX === undefined && watermarkY === undefined) return null;
-    return { enabled: watermarkEnabled, x: watermarkX, y: watermarkY };
-}
-
 // Phase 17.2: wewenang (role + status + tahap berjalan + cakupan plant
 // Koordinator) diputuskan domain/inspection-policy.js lewat approval-service,
 // bukan pemetaan role-per-tahap di route ini. Identitas selalu dari sesi.
-// Phase 17.4A: multipart/form-data — stageId, signatureMethod ('upload' |
-// 'canvas'), signature (berkas PNG/JPEG). Berkas hanya ditahan di memori;
-// ditulis ke disk oleh repository setelah seluruh pemeriksaan lolos.
-// Phase 17.4D: opsional watermarkEnabled ('true' | 'false'), watermarkX,
-// watermarkY (0..1, wajib bila aktif).
-inspectionsRouter.post('/:id/approve', parseSignatureUpload, asyncHandler(async (req, res) => {
-    const result = await approvalService.approve(req.params.id, req.body.stageId, req.user, signatureFromRequest(req), watermarkFromRequest(req));
+// Persetujuan cukup { stageId } — tanpa tanda tangan (docs/DECISIONS.md K-33).
+inspectionsRouter.post('/:id/approve', asyncHandler(async (req, res) => {
+    const result = await approvalService.approve(req.params.id, req.body.stageId, req.user);
     sendResult(res, result);
 }));
 
 inspectionsRouter.post('/:id/reject', asyncHandler(async (req, res) => {
-    // Phase 17.4A: penolakan tidak bertanda tangan. Multipart tidak di-parse
-    // sama sekali (tidak ada berkas yang bisa tersimpan); field tanda tangan
-    // di body JSON ditolak service (SIGNATURE_NOT_ALLOWED), bukan diabaikan.
-    if (req.is('multipart/form-data')) return res.status(400).json({ error: 'SIGNATURE_NOT_ALLOWED', data: null });
-    const hasSignatureInput = req.body.signatureMethod !== undefined || req.body.signature !== undefined;
-    const result = await approvalService.reject(req.params.id, req.body.stageId, req.user, req.body.reason, hasSignatureInput ? req.body : null);
+    const result = await approvalService.reject(req.params.id, req.body.stageId, req.user, req.body.reason);
     sendResult(res, result);
 }));
 
-// Phase 17.4A: berkas tanda tangan satu keputusan. Sama seperti file foto:
+// Berkas tanda tangan satu keputusan LAMA (sebelum K-33; persetujuan baru tidak
+// bertanda tangan). Sama seperti file foto:
 // butuh sesi, dan hanya bila inspeksinya boleh dilihat pengguna ini DAN
 // keputusan itu milik inspeksi tersebut — selain itu 404 identik dengan yang
 // tidak ada. Content-Type hanya dari daftar PNG/JPEG hasil verifikasi.

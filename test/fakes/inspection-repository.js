@@ -14,17 +14,12 @@
  * objek itu — perubahan hanya terjadi lewat recordDecision() di bawah, yang
  * meniru penjaga status/tahap versi MySQL (keputusan untuk tahap yang sudah
  * tidak berjalan ditolak dengan false).
- *
- * Phase 17.4A: tanda tangan yang "tersimpan" dicatat di storedSignatures
- * (pengganti berkas di disk) HANYA bila penjaga lolos — sama seperti versi
- * MySQL yang menulis berkas setelah UPDATE terjaga berhasil.
  */
 
 import * as scheduleFake from './schedule-repository.js';
 import { SCHEDULE_CONFLICT } from '../../src/domain/schedule-rules.js';
 
 let inspections = [];
-let storedSignatures = [];
 /** Migrasi 008: pengajuan berikutnya melempar error (meniru kegagalan database di tengah transaksi). */
 let __failNextSubmit = false;
 export function __failSubmitOnce() {
@@ -45,20 +40,13 @@ export function __seed(rows) {
         temuan: [...(row.temuan || [])],
         perbaikan: [...(row.perbaikan || [])],
     }));
-    storedSignatures = [];
     __failNextSubmit = false;
     const numericIds = inspections.map((row) => Number(String(row.id).replace(/\D/g, '')) || 0);
     nextNumericId = numericIds.length ? Math.max(...numericIds) + 1 : 1;
 }
 
-/** Tanda tangan yang tersimpan lewat recordDecision(), urut waktu. */
-export function __storedSignatures() {
-    return storedSignatures;
-}
-
 export function __reset() {
     inspections = [];
-    storedSignatures = [];
     nextNumericId = 1;
 }
 
@@ -153,15 +141,12 @@ export async function removeAsAdmin(inspectionId) {
     return true;
 }
 
-export async function recordDecision(inspectionId, decision, nextState, signature = null) {
+export async function recordDecision(inspectionId, decision, nextState) {
     const inspection = inspections.find((row) => row.id === inspectionId);
     if (!inspection || inspection.status !== 'in_review' || inspection.currentApprovalStage !== decision.stage) {
         return false;
     }
-    if (signature) {
-        storedSignatures.push({ inspectionId, stage: decision.stage, attempt: decision.attempt, method: signature.method, mimeType: signature.mimeType, size: signature.size });
-    }
-    inspection.approvalHistory = [...(inspection.approvalHistory || []), { ...decision, hasSignature: Boolean(signature) }];
+    inspection.approvalHistory = [...(inspection.approvalHistory || []), { ...decision, hasSignature: false }];
     inspection.status = nextState.status;
     inspection.currentApprovalStage = nextState.currentApprovalStage;
     return true;

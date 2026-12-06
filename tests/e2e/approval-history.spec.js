@@ -36,7 +36,7 @@ async function expectKoordinatorHistory(container, reason) {
     await expect(attempts.nth(1)).toHaveAttribute('data-decision', 'approved');
     await expect(attempts.nth(1)).toContainText('Percobaan 2');
     await expect(koordinator.locator('.stage-status')).toContainText('Disetujui');
-    await expect(koordinator.getByTestId('stage-signature')).toHaveCount(1);
+    await expect(koordinator.getByTestId('stage-signature')).toHaveCount(0); // K-33: persetujuan tanpa tanda tangan
     // Tahap tanpa attempt yang belum terwakili tidak diberi daftar tambahan.
     await expect(stageBlock(container, 'Manajer Bagian').getByTestId('stage-history')).toHaveCount(0);
 }

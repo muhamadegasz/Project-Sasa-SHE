@@ -107,13 +107,11 @@ export function isFullyApproved(inspection) {
 
 /**
  * Entri riwayat baru untuk satu keputusan. `reviewer` adalah pengguna login
- * ({id, displayName}). `reason` hanya untuk penolakan, `signatureMethod`
- * hanya untuk persetujuan (Phase 17.4A) — kewajiban keduanya diperiksa
- * approval-service.js, bukan di sini. Berkas tanda tangannya tidak ikut di
- * entri ini. `watermark` ({x, y} atau null, Phase 17.4D) juga hanya untuk
- * persetujuan — bentuknya sama dengan `watermark` di detail inspeksi.
+ * ({id, displayName}). `reason` hanya untuk penolakan — kewajibannya diperiksa
+ * approval-service.js, bukan di sini. Persetujuan tidak bertanda tangan
+ * (K-33), jadi entri tidak membawa data tanda tangan/watermark.
  */
-export function buildDecisionRecord(inspection, stage, decision, reviewer, reason = null, signatureMethod = null, watermark = null) {
+export function buildDecisionRecord(inspection, stage, decision, reviewer, reason = null) {
     return {
         stage: stage.id,
         attempt: nextAttempt(inspection, stage.id),
@@ -121,8 +119,6 @@ export function buildDecisionRecord(inspection, stage, decision, reviewer, reaso
         reviewerUserId: reviewer ? reviewer.id : null,
         reviewerName: reviewer ? reviewer.displayName : null,
         rejectionReason: decision === APPROVAL_DECISION.REJECTED ? reason : null,
-        signatureMethod: decision === APPROVAL_DECISION.APPROVED ? signatureMethod : null,
-        watermark: decision === APPROVAL_DECISION.APPROVED ? watermark : null,
         decidedAt: new Date().toISOString(),
     };
 }

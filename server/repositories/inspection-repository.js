@@ -29,7 +29,7 @@ import path from 'node:path';
 import { unlink } from 'node:fs/promises';
 import { pool } from '../db/pool.js';
 import { UPLOAD_DIR } from '../config/upload.js';
-import { isStoredSignaturePath, removeSignatureFile, storeSignatureFile } from '../config/signature-storage.js';
+import { isStoredSignaturePath, removeSignatureFile } from '../config/signature-storage.js';
 import { formatDate } from '../../src/shared/date.js';
 import { visibilityScope } from '../../src/domain/inspection-policy.js';
 import { APPROVAL_DECISION, INSPECTION_STATUS } from '../../src/domain/statuses.js';
@@ -392,18 +392,15 @@ export async function add(inspection) {
  * menunggu tahap `decision.stage` (keputusan lain masuk lebih dulu), tidak ada
  * baris yang berubah, transaksi dibatalkan, dan fungsi mengembalikan false.
  *
- * Phase 17.4A: `signature` (persetujuan saja; sudah lolos checkSignature())
- * ditulis ke disk SETELAH penjaga itu lolos — keputusan basi/bersamaan tidak
- * pernah menulis berkas. Transaksi DB tidak membatalkan tulisan disk, jadi
- * bila apa pun sesudahnya gagal (INSERT, commit), berkas yang BARU ditulis
- * operasi ini dihapus; berkas keputusan lain tidak pernah disentuh.
+ * Persetujuan baru tidak bertanda tangan (K-33): kolom tanda tangan dan watermark
+ * (signature_..., watermark_...) tetap ada hanya untuk keputusan lama dan
+ * tidak diisi di sini (NULL / 0).
  *
  * @returns {Promise<boolean>} true bila tersimpan
  */
-export async function recordDecision(inspectionId, decision, nextState, signature = null) {
+export async function recordDecision(inspectionId, decision, nextState) {
     const numericId = toNumericId(inspectionId);
     const connection = await pool.getConnection();
-    let storedSignature = null;
     try {
         await connection.beginTransaction();
 
@@ -417,13 +414,9 @@ export async function recordDecision(inspectionId, decision, nextState, signatur
             return false;
         }
 
-        if (signature) storedSignature = await storeSignatureFile(signature.file, signature.mimeType);
-
         await connection.query(
-            `INSERT INTO approvals (inspection_id, stage, attempt, decision, reviewer_user_id, reviewer_name, rejection_reason,
-                                    signature_method, signature_file_path, signature_mime_type,
-                                    watermark_enabled, watermark_x, watermark_y, decided_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO approvals (inspection_id, stage, attempt, decision, reviewer_user_id, reviewer_name, rejection_reason, decided_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 numericId,
                 decision.stage,
@@ -432,14 +425,6 @@ export async function recordDecision(inspectionId, decision, nextState, signatur
                 decision.reviewerUserId,
                 decision.reviewerName,
                 decision.rejectionReason,
-                signature ? signature.method : null,
-                storedSignature,
-                signature ? signature.mimeType : null,
-                // Phase 17.4D: posisi watermark sudah diperiksa checkWatermark(); CHECK
-                // chk_approvals_watermark_position tetap jadi penjaga terakhir.
-                decision.watermark ? 1 : 0,
-                decision.watermark ? decision.watermark.x : null,
-                decision.watermark ? decision.watermark.y : null,
                 new Date(decision.decidedAt),
             ],
         );
@@ -448,7 +433,6 @@ export async function recordDecision(inspectionId, decision, nextState, signatur
         return true;
     } catch (error) {
         await connection.rollback();
-        if (storedSignature) await removeSignatureFile(storedSignature);
         throw error;
     } finally {
         connection.release();

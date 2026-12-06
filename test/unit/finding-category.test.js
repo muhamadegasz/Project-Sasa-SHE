@@ -22,7 +22,6 @@ const IE = inspectionService.INSPECTION_ERROR;
 const owner = { id: 1, displayName: 'Arif', role: 'safety_officer' };
 const dewiPlant9 = { id: 5, displayName: 'Dewi', role: 'koordinator_k3l', plantId: 9 };
 const andi = { id: 6, displayName: 'Andi', role: 'manajer_bagian' };
-const SIGNATURE = { method: 'upload', mimeType: 'image/png', size: 2048, file: 'png-bytes' };
 
 beforeEach(() => {
     plantFake.__seed([{ id: 9, name: 'Logistic', code: 'LOG' }, { id: 16, name: 'Utility', code: 'UTL' }]);
@@ -144,7 +143,7 @@ test('data lama: temuan "Lainnya" tanpa penjelasan (pra-migrasi 006) boleh dikir
 test('revisi & ajukan ulang: penjelasan "Lainnya" tetap tersimpan sepanjang siklus; menyimpan revisi mempertahankannya', async () => {
     const draft = await createDraft([{ deskripsi: 'Kursi', kategori: 'Lainnya', kategoriLainnya: 'Ergonomi' }]);
     assert.equal((await inspectionService.submit(draft.id, owner)).ok, true);
-    await approvalService.approve(draft.id, 'koordinator_k3l', dewiPlant9, SIGNATURE);
+    await approvalService.approve(draft.id, 'koordinator_k3l', dewiPlant9);
     await approvalService.reject(draft.id, 'manajer', andi, 'Lengkapi foto');
 
     const revising = await inspectionFake.findById(draft.id);

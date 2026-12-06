@@ -34,12 +34,6 @@ export const APPROVAL_DECISION = {
     REJECTED: 'rejected',
 };
 
-/** Cara tanda tangan dibuat; keduanya disimpan sebagai gambar — sama dengan ENUM approvals.signature_method. */
-export const SIGNATURE_METHOD = {
-    UPLOAD: 'upload',
-    CANVAS: 'canvas',
-};
-
 /**
  * Status satu tindakan perbaikan di dalam timeline — siklus hidupnya SENDIRI.
  * Tidak pernah menentukan INSPECTION_STATUS (Phase 17.2 memutus keterkaitan

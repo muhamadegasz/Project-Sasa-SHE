@@ -1,7 +1,7 @@
 /* user-rules.js — aturan pengelolaan akun oleh Admin (Phase 18).
  *
  * Murni: data masuk, `{ value }`/`{ error }` keluar — sama seperti
- * signature-rules.js/approval-rules.js. Tidak menyentuh DB (keunikan
+ * approval-rules.js. Tidak menyentuh DB (keunikan
  * username dan keberadaan plant diperiksa service lewat repository), tidak
  * menyentuh hashing password (urusan route/service, lewat bcryptjs — sudah
  * dipakai auth.routes.js).

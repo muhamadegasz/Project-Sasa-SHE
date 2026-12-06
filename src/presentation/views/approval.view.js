@@ -45,9 +45,7 @@ function renderStageWatermark(watermark) {
 
 /** Tanda tangan sebuah persetujuan: gambar dari API (tautan membuka ukuran penuh), atau keterangan data lama. */
 function renderStageSignature(item, decision) {
-    if (!decision.hasSignature || decision.id == null) {
-        return '<span class="stage-signature-note">Tanpa tanda tangan (data lama)</span>';
-    }
+    if (!decision.hasSignature || decision.id == null) return '';
     const url = escapeHtml(signatureUrl(item.id, decision.id));
     return `
         <a class="stage-signature" href="${url}" target="_blank" rel="noopener noreferrer" data-testid="stage-signature" title="Buka tanda tangan">
